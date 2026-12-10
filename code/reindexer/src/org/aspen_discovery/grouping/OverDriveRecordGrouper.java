@@ -24,7 +24,7 @@ public class OverDriveRecordGrouper extends RecordGroupingProcessor {
 
 		try {
 			getOverDriveProductInfoStmt = dbConnection.prepareStatement("SELECT id, mediaType, title, subtitle, series, primaryCreatorName from overdrive_api_products WHERE overdriveId = ?");
-			getProductMetadataStmt = dbConnection.prepareStatement("SELECT UNCOMPRESS(rawData) as rawData from overdrive_api_product_metadata where productId = ?", ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);		} catch (SQLException e) {
+			getProductMetadataStmt = dbConnection.prepareStatement("SELECT sortTitle, UNCOMPRESS(rawData) as rawData from overdrive_api_product_metadata where productId = ?", ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);		} catch (SQLException e) {
 			logEntry.incErrors("Unable to setup overdrive statements", e);
 		}
 	}
@@ -38,7 +38,6 @@ public class OverDriveRecordGrouper extends RecordGroupingProcessor {
 					long id = overDriveRecordRS.getLong("id");
 					String mediaType = overDriveRecordRS.getString("mediaType");
 					String title = overDriveRecordRS.getString("title");
-					title = wordsInParensPattern.matcher(title).replaceAll("");
 					String subtitle = overDriveRecordRS.getString("subtitle");
 					String series = overDriveRecordRS.getString("series");
 					String author = overDriveRecordRS.getString("primaryCreatorName");
@@ -46,6 +45,10 @@ public class OverDriveRecordGrouper extends RecordGroupingProcessor {
 					getProductMetadataStmt.setLong(1, id);
 					try (ResultSet metadataRS = getProductMetadataStmt.executeQuery()) {
 						if (metadataRS.next()) {
+							String sortTitle = metadataRS.getString("sortTitle");
+							if (sortTitle != null && !sortTitle.isEmpty()) {
+								title = sortTitle;
+							}
 							byte[] rawDataBytes = metadataRS.getBytes("rawData");
 							if (rawDataBytes != null) {
 								String metadata = new String(rawDataBytes, StandardCharsets.UTF_8);
@@ -84,6 +87,7 @@ public class OverDriveRecordGrouper extends RecordGroupingProcessor {
 							}
 						}
 					}
+					title = wordsInParensPattern.matcher(title).replaceAll("");
 					overDriveRecordRS.close();
 					return processOverDriveRecord(overdriveId, title, subtitle, series, author, mediaType, primaryLanguage);
 				}
