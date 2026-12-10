@@ -31,71 +31,73 @@ public class OverDriveRecordGrouper extends RecordGroupingProcessor {
 
 	Pattern wordsInParensPattern = Pattern.compile("\\(.*?\\)", Pattern.CASE_INSENSITIVE);
 	public String processOverDriveRecord(String overdriveId) {
-		try {
-			getOverDriveProductInfoStmt.setString(1, overdriveId);
-			try (ResultSet overDriveRecordRS = getOverDriveProductInfoStmt.executeQuery()) {
-				if (overDriveRecordRS.next()) {
-					long id = overDriveRecordRS.getLong("id");
-					String mediaType = overDriveRecordRS.getString("mediaType");
-					String title = overDriveRecordRS.getString("title");
-					String subtitle = overDriveRecordRS.getString("subtitle");
-					String series = overDriveRecordRS.getString("series");
-					String author = overDriveRecordRS.getString("primaryCreatorName");
-					String primaryLanguage = "eng";
-					getProductMetadataStmt.setLong(1, id);
-					try (ResultSet metadataRS = getProductMetadataStmt.executeQuery()) {
-						if (metadataRS.next()) {
-							String sortTitle = metadataRS.getString("sortTitle");
-							if (sortTitle != null && !sortTitle.isEmpty()) {
-								title = sortTitle;
-							}
-							byte[] rawDataBytes = metadataRS.getBytes("rawData");
-							if (rawDataBytes != null) {
-								String metadata = new String(rawDataBytes, StandardCharsets.UTF_8);
-								JSONObject productMetadata;
-								try {
-									productMetadata = new JSONObject(metadata);
-									if (productMetadata.has("languages")) {
-										JSONArray languagesFromMetadata = productMetadata.getJSONArray("languages");
-										if (languagesFromMetadata.length() > 1) {
-											primaryLanguage = "mul";
-										} else {
-											for (int i = 0; i < languagesFromMetadata.length(); i++) {
-												JSONObject curLanguageObj = languagesFromMetadata.getJSONObject(i);
-												String languageCode = curLanguageObj.getString("code");
-												String threeLetterCode = translateValue("two_to_three_character_language_codes", languageCode.toLowerCase());
-												if (threeLetterCode != null) {
-													primaryLanguage = threeLetterCode;
-												}
-											}
+		try (ResultSet overDriveRecordRS = getOverDriveProductInfo(overdriveId)) {
+			if (!overDriveRecordRS.next()) {
+				return null;
+			}
+			long id = overDriveRecordRS.getLong("id");
+			String mediaType = overDriveRecordRS.getString("mediaType");
+			String title = overDriveRecordRS.getString("title");
+			String subtitle = overDriveRecordRS.getString("subtitle");
+			String series = overDriveRecordRS.getString("series");
+			String author = overDriveRecordRS.getString("primaryCreatorName");
+			String primaryLanguage = "eng";
+			getProductMetadataStmt.setLong(1, id);
+			try (ResultSet metadataRS = getProductMetadataStmt.executeQuery()) {
+				if (metadataRS.next()) {
+					String sortTitle = metadataRS.getString("sortTitle");
+					if (sortTitle != null && !sortTitle.isEmpty()) {
+						title = sortTitle;
+					}
+					byte[] rawDataBytes = metadataRS.getBytes("rawData");
+					if (rawDataBytes != null) {
+						String metadata = new String(rawDataBytes, StandardCharsets.UTF_8);
+						JSONObject productMetadata;
+						try {
+							productMetadata = new JSONObject(metadata);
+							if (productMetadata.has("languages")) {
+								JSONArray languagesFromMetadata = productMetadata.getJSONArray("languages");
+								if (languagesFromMetadata.length() > 1) {
+									primaryLanguage = "mul";
+								} else {
+									for (int i = 0; i < languagesFromMetadata.length(); i++) {
+										JSONObject curLanguageObj = languagesFromMetadata.getJSONObject(i);
+										String languageCode = curLanguageObj.getString("code");
+										String threeLetterCode = translateValue("two_to_three_character_language_codes", languageCode.toLowerCase());
+										if (threeLetterCode != null) {
+											primaryLanguage = threeLetterCode;
 										}
 									}
-									//Check to see if this should be a comic rather than an eBook
-									if (productMetadata.has("subjects") && mediaType.equals("eBook")) {
-										JSONArray subjectsFromMetadata = productMetadata.getJSONArray("subjects");
-										for (int i = 0; i < subjectsFromMetadata.length(); i++) {
-											JSONObject curSubjectObj = subjectsFromMetadata.getJSONObject(i);
-											if (curSubjectObj.getString("value").equalsIgnoreCase("Comic and Graphic Books")) {
-												mediaType = "eComic";
-												break;
-											}
-										}
-									}
-								} catch (JSONException e) {
-									logEntry.incErrors("Error loading raw data for OverDrive MetaData for record " + overdriveId, e);
 								}
 							}
+							//Check to see if this should be a comic rather than an eBook
+							if (productMetadata.has("subjects") && mediaType.equals("eBook")) {
+								JSONArray subjectsFromMetadata = productMetadata.getJSONArray("subjects");
+								for (int i = 0; i < subjectsFromMetadata.length(); i++) {
+									JSONObject curSubjectObj = subjectsFromMetadata.getJSONObject(i);
+									if (curSubjectObj.getString("value").equalsIgnoreCase("Comic and Graphic Books")) {
+										mediaType = "eComic";
+										break;
+									}
+								}
+							}
+						} catch (JSONException e) {
+							logEntry.incErrors("Error loading raw data for OverDrive MetaData for record " + overdriveId, e);
 						}
 					}
-					title = wordsInParensPattern.matcher(title).replaceAll("");
-					overDriveRecordRS.close();
-					return processOverDriveRecord(overdriveId, title, subtitle, series, author, mediaType, primaryLanguage);
 				}
 			}
+			title = wordsInParensPattern.matcher(title).replaceAll("");
+			return processOverDriveRecord(overdriveId, title, subtitle, series, author, mediaType, primaryLanguage);
 		} catch (SQLException e) {
 			logEntry.incErrors("Error getting information about overdrive record for grouping", e);
 		}
 		return null;
+	}
+
+	private ResultSet getOverDriveProductInfo(String overdriveId) throws SQLException {
+		getOverDriveProductInfoStmt.setString(1, overdriveId);
+		return getOverDriveProductInfoStmt.executeQuery();
 	}
 
 	private String processOverDriveRecord(String overdriveId, String title, String subtitle, String series, String author, String mediaType, String primaryLanguage) {
